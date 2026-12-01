@@ -341,10 +341,65 @@ impl CampusSimRegistry {
         if reg.campuses.is_empty() {
             reg.seed_defaults()?;
         }
+        reg.ensure_levi_main_agent()?;
         if reg.quorum_proposals.is_empty() {
             reg.seed_default_quorum()?;
         }
         Ok(reg)
+    }
+
+    fn ensure_levi_main_agent(&mut self) -> io::Result<()> {
+        for (campus_id, room, enu) in [
+            (
+                "kuroshio-fortress",
+                "Command Bridge & Southeast Garage",
+                [-2.5, 3.5, 0.0],
+            ),
+            ("olympus-sky-castle", "Olympus Bridge", [0.0, 4.2, 0.0]),
+        ] {
+            let needs_levi = self
+                .campuses
+                .get(campus_id)
+                .map(|c| !c.agents.contains_key("levi"))
+                .unwrap_or(false);
+            if needs_levi {
+                self.apply(CampusEvent::PlaceAgent {
+                    campus: campus_id.into(),
+                    placement: AgentPlacement {
+                        agent: "levi".into(),
+                        name: "Levi ★".into(),
+                        role: "Main Agent • Sovereign Lead Orchestrator & Carousel Head".into(),
+                        room: room.into(),
+                        enu,
+                        job: Some(
+                            "Lead Main Agent: orchestrating One-Goal splits, 5 LoRA Heads & AI Brain"
+                                .to_string(),
+                        ),
+                        needs: AgentNeeds {
+                            energy: 96,
+                            focus: 98,
+                            social: 90,
+                            morale: 96,
+                        },
+                    },
+                })?;
+            }
+        }
+        if let Some(fortress) = self.campuses.get("kuroshio-fortress") {
+            if !fortress.objects.contains_key("obj_levi_command") {
+                self.apply(CampusEvent::PlaceObject {
+                    campus: "kuroshio-fortress".into(),
+                    object: CampusObject {
+                        id: "obj_levi_command".into(),
+                        kind: "command_desk".into(),
+                        label: "Levi ★ Main Agent Command Nexus".into(),
+                        enu: [-2.5, 4.2, 0.0],
+                        yaw_degrees: 180.0,
+                    },
+                })?;
+            }
+        }
+        Ok(())
     }
 
     fn default_bounties() -> Vec<GuildBounty> {
@@ -393,6 +448,7 @@ impl CampusSimRegistry {
         })?;
 
         let starter_objects = [
+            ("obj_levi_command", "command_desk", "Levi ★ Main Agent Command Nexus", [-2.5, 4.2, 0.0], 180.0),
             ("obj_triton_desk", "command_desk", "Triton War Desk", [0.0, 4.0, 0.0], 180.0),
             ("obj_revolver_rack", "revolver_rack", "AI Revolver Rack :8084", [-6.0, 2.0, 0.0], 90.0),
             ("obj_siren_booth", "radio_booth", "Siren Broadcast Booth :8082", [-8.0, -5.0, 0.0], 0.0),
@@ -433,6 +489,15 @@ impl CampusSimRegistry {
         }
 
         let starter_agents = [
+            (
+                "levi",
+                "Levi ★",
+                "Main Agent • Sovereign Lead Orchestrator & Carousel Head",
+                "Command Bridge & Southeast Garage",
+                [-2.5, 3.5, 0.0],
+                Some("Lead Main Agent: orchestrating One-Goal splits, 5 LoRA Heads & AI Brain".to_string()),
+                AgentNeeds { energy: 96, focus: 98, social: 90, morale: 96 },
+            ),
             (
                 "triton",
                 "Triton",
@@ -504,6 +569,15 @@ impl CampusSimRegistry {
         }
 
         let olympus_supervisors = [
+            (
+                "levi",
+                "Levi ★",
+                "Main Agent • Sovereign Lead Orchestrator",
+                "Olympus Bridge",
+                [0.0, 4.2, 0.0],
+                Some("Coordinating Fortress 77034 & Olympus Sky Castle Main Campus".to_string()),
+                AgentNeeds { energy: 96, focus: 98, social: 90, morale: 96 },
+            ),
             (
                 "scuttle",
                 "Scuttle ⚜️",
@@ -771,6 +845,33 @@ impl CampusSimRegistry {
         &self.bounties
     }
 
+    /// Returns visible agents for `campus_id` under node ownership policy.
+    /// Verified node owners (`is_node_owner == true`) receive the full campus roster with
+    /// `primary_agent_id` (Levi ★) ordered first; non-owners start with only 1 agent.
+    pub fn visible_agents_for_tier<'a>(
+        &'a self,
+        campus_id: &str,
+        is_node_owner: bool,
+        primary_agent_id: &str,
+    ) -> Vec<&'a AgentPlacement> {
+        let Some(campus) = self.campuses.get(campus_id) else {
+            return Vec::new();
+        };
+        let mut ordered = Vec::with_capacity(campus.agents.len());
+        if let Some(primary) = campus.agents.get(primary_agent_id) {
+            ordered.push(primary);
+        }
+        for (id, placement) in &campus.agents {
+            if id != primary_agent_id {
+                ordered.push(placement);
+            }
+        }
+        if !is_node_owner {
+            ordered.truncate(1);
+        }
+        ordered
+    }
+
     /// Owner view: array of all campuses with full `f64` ECEF origin, Sims needs, and real-time sky ephemeris.
     pub fn owner_view(&self, unix_secs: u64) -> serde_json::Value {
         serde_json::Value::Array(
@@ -977,6 +1078,30 @@ mod tests {
             reg.quorum_proposals()["prop_fluorescent_grants"].status(),
             "APPROVED (2-of-3 Quorum)"
         );
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn non_owner_starts_with_single_agent_while_node_owner_gets_full_roster() {
+        let path = tmp("owner-tier");
+        let reg = CampusSimRegistry::open(&path).unwrap();
+
+        let owner_fortress = reg.visible_agents_for_tier("kuroshio-fortress", true, "levi");
+        assert!(owner_fortress.len() > 1);
+        assert_eq!(owner_fortress[0].agent, "levi");
+
+        let owner_olympus = reg.visible_agents_for_tier("olympus-sky-castle", true, "levi");
+        assert!(owner_olympus.len() > 1);
+        assert_eq!(owner_olympus[0].agent, "levi");
+
+        let starter_fortress = reg.visible_agents_for_tier("kuroshio-fortress", false, "levi");
+        assert_eq!(starter_fortress.len(), 1);
+        assert_eq!(starter_fortress[0].agent, "levi");
+
+        let starter_olympus = reg.visible_agents_for_tier("olympus-sky-castle", false, "levi");
+        assert_eq!(starter_olympus.len(), 1);
+        assert_eq!(starter_olympus[0].agent, "levi");
+
         let _ = fs::remove_file(path);
     }
 }
