@@ -361,7 +361,7 @@ impl CampusSimRegistry {
                 id: "bounty_siren_failover".into(),
                 title: "Sustained 24/7 Seven Daughters radio handover drill".into(),
                 reward_cyan: 180,
-                campus_id: "screen-pi-studio".into(),
+                campus_id: "kuroshio-fortress".into(),
                 assignee: Some("sebastian".into()),
                 status: "Active".into(),
             },
@@ -369,7 +369,7 @@ impl CampusSimRegistry {
                 id: "bounty_sbir_evidence".into(),
                 title: "Package NIST SP 800-171 CMMC L2 airgap evidence bundle".into(),
                 reward_cyan: 420,
-                campus_id: "seed-pi-node".into(),
+                campus_id: "olympus-sky-castle".into(),
                 assignee: Some("ursula".into()),
                 status: "In Review".into(),
             },
@@ -377,25 +377,18 @@ impl CampusSimRegistry {
     }
 
     fn seed_defaults(&mut self) -> io::Result<()> {
-        // 1. Primary Fortress HQ (ZIP 77034 sector; refined inside owner vault)
+        // 1. Kuroshio Fortress HQ (ZIP 77034 sector; refined inside owner vault)
         self.apply(CampusEvent::Upsert {
             id: "kuroshio-fortress".into(),
             name: "Kuroshio Fortress • 77034".into(),
             anchor: Wgs84GeoCoord::new(29.6197, -95.2066, 10.0),
             disclosure: LocationDisclosurePolicy::Sector,
         })?;
-        // 2. Seed Pi site (Triton ARM64 consensus hub)
+        // 2. Olympus Sky Castle Main Campus (Downtown Houston apex)
         self.apply(CampusEvent::Upsert {
-            id: "seed-pi-node".into(),
-            name: "Seed Pi • Triton Abyssal Hub".into(),
-            anchor: Wgs84GeoCoord::new(29.6210, -95.2040, 12.0),
-            disclosure: LocationDisclosurePolicy::Sector,
-        })?;
-        // 3. Screen Pi studio (Sebastian Siren Radio wing)
-        self.apply(CampusEvent::Upsert {
-            id: "screen-pi-studio".into(),
-            name: "Screen Pi • Sebastian Media Wing".into(),
-            anchor: Wgs84GeoCoord::new(29.6185, -95.2080, 11.0),
+            id: "olympus-sky-castle".into(),
+            name: "Olympus Sky Castle • Main Campus".into(),
+            anchor: Wgs84GeoCoord::new(29.7604, -95.3698, 1200.0),
             disclosure: LocationDisclosurePolicy::Sector,
         })?;
 
@@ -410,6 +403,25 @@ impl CampusSimRegistry {
         for (id, kind, label, enu, yaw) in starter_objects {
             self.apply(CampusEvent::PlaceObject {
                 campus: "kuroshio-fortress".into(),
+                object: CampusObject {
+                    id: id.into(),
+                    kind: kind.into(),
+                    label: label.into(),
+                    enu,
+                    yaw_degrees: yaw,
+                },
+            })?;
+        }
+
+        let sky_castle_objects = [
+            ("obj_sky_throne", "command_desk", "Olympus Throne Command Desk", [0.0, 5.0, 0.0], 180.0),
+            ("obj_sky_quorum", "quorum_table", "Olympus 2-of-3 Quorum Table", [0.0, -2.0, 0.0], 0.0),
+            ("obj_sky_watchtower", "watchtower", "Sky Castle Watchtower Node", [-7.0, 4.0, 0.0], 45.0),
+            ("obj_sky_holodeck", "holodeck_arch", "Celestial Holodeck Archway", [7.0, 4.0, 0.0], 270.0),
+        ];
+        for (id, kind, label, enu, yaw) in sky_castle_objects {
+            self.apply(CampusEvent::PlaceObject {
+                campus: "olympus-sky-castle".into(),
                 object: CampusObject {
                     id: id.into(),
                     kind: kind.into(),
@@ -491,31 +503,58 @@ impl CampusSimRegistry {
             })?;
         }
 
-        // Seed resident agents on secondary campuses too
-        self.apply(CampusEvent::PlaceAgent {
-            campus: "seed-pi-node".into(),
-            placement: AgentPlacement {
-                agent: "triton".into(),
-                name: "Triton (Remote Mirror)".into(),
-                role: "OpenRaft Consensus".into(),
-                room: "Seed Pi Rack".into(),
-                enu: [0.0, 0.0, 0.0],
-                job: Some("Leader election & Coral state log".into()),
-                needs: AgentNeeds { energy: 92, focus: 90, social: 70, morale: 85 },
-            },
-        })?;
-        self.apply(CampusEvent::PlaceAgent {
-            campus: "screen-pi-studio".into(),
-            placement: AgentPlacement {
-                agent: "sebastian".into(),
-                name: "Sebastian (Media Output)".into(),
-                role: "HDMI & Audio Node".into(),
-                room: "Screen Pi Stage".into(),
-                enu: [1.5, -1.0, 0.0],
-                job: Some("Driving venue audio & status display".into()),
-                needs: AgentNeeds { energy: 78, focus: 83, social: 88, morale: 84 },
-            },
-        })?;
+        let olympus_supervisors = [
+            (
+                "scuttle",
+                "Scuttle ⚜️",
+                "Olympus Root Overseer & Tyler Gate",
+                "Sky Castle Throne",
+                [0.0, 3.0, 0.0],
+                Some("Orchestrating Olympus Sky Castle & Fortress link".to_string()),
+                AgentNeeds { energy: 92, focus: 95, social: 72, morale: 89 },
+            ),
+            (
+                "triton",
+                "Triton",
+                "Apex Treasury & Quorum",
+                "Olympus Council",
+                [-2.5, -1.5, 0.0],
+                Some("Auditing Token-2022 treasury & 2-of-3 quorum".to_string()),
+                AgentNeeds { energy: 88, focus: 91, social: 76, morale: 87 },
+            ),
+            (
+                "ursula",
+                "Ursula",
+                "COO & Grant Programs",
+                "East Sky Gallery",
+                [5.5, 1.5, 0.0],
+                Some("Managing corporate & SBIR campus agreements".to_string()),
+                AgentNeeds { energy: 82, focus: 89, social: 85, morale: 86 },
+            ),
+            (
+                "sebastian",
+                "Sebastian",
+                "CTO & Orbital Uplink",
+                "West Sky Tower",
+                [-5.5, 1.5, 0.0],
+                Some("Sustaining Siren Radio & orbital radar relay".to_string()),
+                AgentNeeds { energy: 77, focus: 86, social: 82, morale: 84 },
+            ),
+        ];
+        for (agent, name, role, room, enu, job, needs) in olympus_supervisors {
+            self.apply(CampusEvent::PlaceAgent {
+                campus: "olympus-sky-castle".into(),
+                placement: AgentPlacement {
+                    agent: agent.into(),
+                    name: name.into(),
+                    role: role.into(),
+                    room: room.into(),
+                    enu,
+                    job,
+                    needs,
+                },
+            })?;
+        }
 
         Ok(())
     }
@@ -838,7 +877,8 @@ mod tests {
         let path = tmp("replay");
         {
             let mut reg = CampusSimRegistry::open(&path).unwrap();
-            assert_eq!(reg.campuses().len(), 3);
+            assert_eq!(reg.campuses().len(), 2);
+            assert!(reg.campuses().contains_key("olympus-sky-castle"));
             reg.apply(CampusEvent::PlaceObject {
                 campus: "kuroshio-fortress".into(),
                 object: CampusObject {
