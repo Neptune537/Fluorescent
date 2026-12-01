@@ -1,0 +1,12 @@
+[package]
+name = "fluorescent-sky"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Pure-Rust real-time astronomical ephemeris for Sun, Moon, and major planets (Mercury, Venus, Mars, Jupiter, Saturn) plus cloud drift and campus day/night lighting."
+
+[dependencies]
+serde.workspace = true
+fluorescent-geodesy.workspace = true

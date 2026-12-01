@@ -1,6 +1,0 @@
-# melos_managed_dependency_overrides: fluorescent_core,fluorescent_flame
-dependency_overrides:
-  fluorescent_core:
-    path: ..\\..\\packages\\fluorescent_core
-  fluorescent_flame:
-    path: ..\\..\\packages\\fluorescent_flame

@@ -1,0 +1,18 @@
+[package]
+name = "fluorescent-sdk"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Unified Pure-Rust Fluorescent V2 SDK umbrella crate (geodesy, celestial ephemeris, campus Sims runtime, responsive zero-JS command UI) targeting Native, ARM64, Android, and WebAssembly."
+
+[lib]
+name = "fluorescent_sdk"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+fluorescent-geodesy.workspace = true
+fluorescent-sky.workspace = true
+fluorescent-sim.workspace = true
+fluorescent-ui.workspace = true

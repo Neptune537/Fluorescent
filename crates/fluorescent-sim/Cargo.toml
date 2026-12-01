@@ -1,0 +1,14 @@
+[package]
+name = "fluorescent-sim"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Campus Digital Twin registry, build-mode object catalog, Sims-style agent needs/moods, 2-of-3 quorum governance, and JSONL WAL persistence."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+fluorescent-geodesy.workspace = true
+fluorescent-sky.workspace = true

@@ -1,0 +1,11 @@
+[package]
+name = "fluorescent-geodesy"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "WGS84 64-bit ECEF geodesy, Local Tangent Frame (ENU) transforms, LocationDisclosurePolicy privacy filtering, and orthographic globe projection."
+
+[dependencies]
+serde.workspace = true

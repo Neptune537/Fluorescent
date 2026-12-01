@@ -1,0 +1,13 @@
+[package]
+name = "fluorescent-ui"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Pure-Rust HTML5 + SVG + Zero-JS Command Center & Mobile-First Sims Campus Manager UI for Fluorescent V2."
+
+[dependencies]
+fluorescent-geodesy.workspace = true
+fluorescent-sky.workspace = true
+fluorescent-sim.workspace = true

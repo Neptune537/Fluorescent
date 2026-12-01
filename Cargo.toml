@@ -1,0 +1,31 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/fluorescent-geodesy",
+    "crates/fluorescent-sky",
+    "crates/fluorescent-sim",
+    "crates/fluorescent-ui",
+    "crates/fluorescent-sdk",
+]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2021"
+authors = ["Fluorescent V2 & Kuroshio Gyre Contributors"]
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Neptune537/Fluorescent"
+
+[workspace.dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+fluorescent-geodesy = { path = "crates/fluorescent-geodesy" }
+fluorescent-sky = { path = "crates/fluorescent-sky" }
+fluorescent-sim = { path = "crates/fluorescent-sim" }
+fluorescent-ui = { path = "crates/fluorescent-ui" }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

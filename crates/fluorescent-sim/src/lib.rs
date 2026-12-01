@@ -1,0 +1,942 @@
+//! Campus Simulation Registry, Build-Mode Catalog, Sims-Style Agent Needs,
+//! and 2-of-3 Executive Quorum Governance for Fluorescent V2.
+
+use fluorescent_geodesy::{LocationDisclosurePolicy, Wgs84GeoCoord};
+use fluorescent_sky::CampusSkySnapshot;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fs::{self, OpenOptions};
+use std::io::{self, BufRead, Write};
+use std::path::{Path, PathBuf};
+
+/// Local tangent frame spatial bound around a campus ECEF anchor (meters).
+pub const LOCAL_GAME_FIELD_RADIUS_M: f64 = 500.0;
+
+/// Catalog of buildable campus structures and workstations.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum BuildableKind {
+    CommandDesk,
+    RevolverRack,
+    RadioBooth,
+    GpuForge,
+    Watchtower,
+    HolodeckArch,
+    BreakSofa,
+    QuorumTable,
+}
+
+impl BuildableKind {
+    pub const ALL: [BuildableKind; 8] = [
+        Self::CommandDesk,
+        Self::RevolverRack,
+        Self::RadioBooth,
+        Self::GpuForge,
+        Self::Watchtower,
+        Self::HolodeckArch,
+        Self::BreakSofa,
+        Self::QuorumTable,
+    ];
+
+    pub const fn slug(&self) -> &'static str {
+        match self {
+            Self::CommandDesk => "command_desk",
+            Self::RevolverRack => "revolver_rack",
+            Self::RadioBooth => "radio_booth",
+            Self::GpuForge => "gpu_forge",
+            Self::Watchtower => "watchtower",
+            Self::HolodeckArch => "holodeck_arch",
+            Self::BreakSofa => "break_sofa",
+            Self::QuorumTable => "quorum_table",
+        }
+    }
+
+    pub const fn default_label(&self) -> &'static str {
+        match self {
+            Self::CommandDesk => "Command Desk",
+            Self::RevolverRack => "AI Revolver Rack",
+            Self::RadioBooth => "Siren Radio Booth",
+            Self::GpuForge => "GPU Bake Forge",
+            Self::Watchtower => "Watchtower Node",
+            Self::HolodeckArch => "Holodeck Archway",
+            Self::BreakSofa => "Break Room Sofa",
+            Self::QuorumTable => "2-of-3 Quorum Table",
+        }
+    }
+
+    pub const fn icon(&self) -> &'static str {
+        match self {
+            Self::CommandDesk => "🖥️",
+            Self::RevolverRack => "⚡",
+            Self::RadioBooth => "📻",
+            Self::GpuForge => "🔥",
+            Self::Watchtower => "🛡️",
+            Self::HolodeckArch => "🌀",
+            Self::BreakSofa => "☕",
+            Self::QuorumTable => "🏛️",
+        }
+    }
+
+    pub const fn footprint_m(&self) -> [f64; 2] {
+        match self {
+            Self::CommandDesk => [2.4, 1.2],
+            Self::RevolverRack => [1.4, 1.4],
+            Self::RadioBooth => [3.2, 2.8],
+            Self::GpuForge => [2.6, 2.0],
+            Self::Watchtower => [2.2, 2.2],
+            Self::HolodeckArch => [4.0, 2.0],
+            Self::BreakSofa => [2.8, 1.4],
+            Self::QuorumTable => [3.6, 2.4],
+        }
+    }
+
+    pub fn from_slug(slug: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|k| k.slug() == slug)
+    }
+}
+
+/// Sims-style need meters (0–100) for campus agents.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AgentNeeds {
+    pub energy: u8,
+    pub focus: u8,
+    pub social: u8,
+    pub morale: u8,
+}
+
+impl Default for AgentNeeds {
+    fn default() -> Self {
+        Self {
+            energy: 80,
+            focus: 75,
+            social: 70,
+            morale: 82,
+        }
+    }
+}
+
+fn clamp_need(val: i16) -> u8 {
+    val.clamp(0, 100) as u8
+}
+
+impl AgentNeeds {
+    /// Derives the overall agent mood state from the four need bars.
+    pub fn mood(&self) -> &'static str {
+        let min_need = self.energy.min(self.focus).min(self.social).min(self.morale);
+        let avg = (self.energy as u16 + self.focus as u16 + self.social as u16 + self.morale as u16) / 4;
+        if self.energy < 25 || min_need < 20 {
+            "Burnout Risk"
+        } else if self.energy < 45 {
+            "Tired"
+        } else if avg >= 82 && min_need >= 65 {
+            "Thriving"
+        } else if self.focus >= 75 {
+            "Focused"
+        } else {
+            "Steady"
+        }
+    }
+
+    /// Updates needs when an agent executes a campus action (`work`, `rest`, `meeting`, `patrol`).
+    pub fn apply_action(&mut self, action: &str) {
+        match action {
+            "work" => {
+                self.energy = clamp_need(self.energy as i16 - 10);
+                self.social = clamp_need(self.social as i16 - 5);
+                self.focus = clamp_need(self.focus as i16 + 10);
+            }
+            "rest" => {
+                self.energy = clamp_need(self.energy as i16 + 25);
+                self.social = clamp_need(self.social as i16 + 15);
+                self.morale = clamp_need(self.morale as i16 + 10);
+            }
+            "meeting" => {
+                self.focus = clamp_need(self.focus as i16 + 15);
+                self.social = clamp_need(self.social as i16 + 20);
+                self.morale = clamp_need(self.morale as i16 + 10);
+            }
+            "patrol" => {
+                self.energy = clamp_need(self.energy as i16 - 8);
+                self.morale = clamp_need(self.morale as i16 + 15);
+                self.focus = clamp_need(self.focus as i16 + 10);
+            }
+            _ => {}
+        }
+    }
+
+    /// Packs the four 0..=100 meters into a compact 32-bit word (`E<<24 | F<<16 | S<<8 | M`) for FFI/WASM.
+    pub fn pack_u32(&self) -> u32 {
+        ((self.energy as u32) << 24)
+            | ((self.focus as u32) << 16)
+            | ((self.social as u32) << 8)
+            | (self.morale as u32)
+    }
+}
+
+/// Physical object placed in a campus's East/North/Up local tangent frame.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct CampusObject {
+    pub id: String,
+    pub kind: String,
+    #[serde(default)]
+    pub label: String,
+    /// East/North/Up meters in the campus local tangent frame.
+    pub enu: [f64; 3],
+    pub yaw_degrees: f64,
+}
+
+/// Agent stationed inside a campus with local coordinates, assigned job, and Sims needs.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct AgentPlacement {
+    pub agent: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub role: String,
+    #[serde(default)]
+    pub room: String,
+    pub enu: [f64; 3],
+    pub job: Option<String>,
+    #[serde(default)]
+    pub needs: AgentNeeds,
+}
+
+/// Executive 2-of-3 quorum proposal across Triton, Ursula, and Sebastian.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct QuorumProposal {
+    pub id: String,
+    pub title: String,
+    pub category: String,
+    pub amount_cyan: u64,
+    #[serde(default)]
+    pub votes: BTreeMap<String, bool>,
+}
+
+impl QuorumProposal {
+    pub fn approvals(&self) -> usize {
+        self.votes.values().filter(|&&v| v).count()
+    }
+
+    pub fn rejections(&self) -> usize {
+        self.votes.values().filter(|&&v| !v).count()
+    }
+
+    pub fn status(&self) -> &'static str {
+        if self.approvals() >= 2 {
+            "APPROVED (2-of-3 Quorum)"
+        } else if self.rejections() >= 2 {
+            "REJECTED"
+        } else {
+            "PENDING QUORUM"
+        }
+    }
+}
+
+/// Active Coral Escrow Guild Bounty tied to a campus or sector.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct GuildBounty {
+    pub id: String,
+    pub title: String,
+    pub reward_cyan: u64,
+    pub campus_id: String,
+    pub assignee: Option<String>,
+    pub status: String,
+}
+
+/// A real-world WGS84/ECEF anchored campus container.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Campus {
+    pub id: String,
+    pub name: String,
+    pub anchor: Wgs84GeoCoord,
+    #[serde(default)]
+    pub disclosure: LocationDisclosurePolicy,
+    #[serde(default)]
+    pub objects: BTreeMap<String, CampusObject>,
+    #[serde(default)]
+    pub agents: BTreeMap<String, AgentPlacement>,
+}
+
+/// Write-ahead log mutations supported by `CampusSimRegistry`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum CampusEvent {
+    Upsert {
+        id: String,
+        name: String,
+        anchor: Wgs84GeoCoord,
+        disclosure: LocationDisclosurePolicy,
+    },
+    PlaceObject {
+        campus: String,
+        object: CampusObject,
+    },
+    RemoveObject {
+        campus: String,
+        id: String,
+    },
+    PlaceAgent {
+        campus: String,
+        placement: AgentPlacement,
+    },
+    AgentAction {
+        campus: String,
+        agent: String,
+        action: String,
+        job: Option<String>,
+    },
+    QuorumVote {
+        proposal_id: String,
+        #[serde(default)]
+        title: Option<String>,
+        #[serde(default)]
+        amount_cyan: Option<u64>,
+        voter: String,
+        approve: bool,
+    },
+}
+
+fn valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+fn valid_enu(enu: &[f64; 3]) -> bool {
+    enu.iter()
+        .all(|v| v.is_finite() && v.abs() <= LOCAL_GAME_FIELD_RADIUS_M)
+}
+
+/// Durable JSONL-backed registry managing campuses, objects, Sims agent needs,
+/// active guild bounties, and 2-of-3 quorum proposals.
+#[derive(Default)]
+pub struct CampusSimRegistry {
+    campuses: BTreeMap<String, Campus>,
+    quorum_proposals: BTreeMap<String, QuorumProposal>,
+    bounties: Vec<GuildBounty>,
+    wal: Option<PathBuf>,
+}
+
+impl CampusSimRegistry {
+    /// Opens or initializes the JSONL WAL at `path`. When empty, seeds the three core
+    /// Kuroshio campuses, starter buildings/furniture, Sims agents, bounties, and quorum items.
+    pub fn open(path: &Path) -> io::Result<Self> {
+        let mut reg = Self {
+            campuses: BTreeMap::new(),
+            quorum_proposals: BTreeMap::new(),
+            bounties: Self::default_bounties(),
+            wal: None,
+        };
+        if let Ok(file) = fs::File::open(path) {
+            for line in io::BufReader::new(file).lines() {
+                let line = line?;
+                if let Ok(event) = serde_json::from_str::<CampusEvent>(&line) {
+                    let _ = reg.apply_event(event);
+                }
+            }
+        }
+        reg.wal = Some(path.to_path_buf());
+        if reg.campuses.is_empty() {
+            reg.seed_defaults()?;
+        }
+        if reg.quorum_proposals.is_empty() {
+            reg.seed_default_quorum()?;
+        }
+        Ok(reg)
+    }
+
+    fn default_bounties() -> Vec<GuildBounty> {
+        vec![
+            GuildBounty {
+                id: "bounty_sky_ephemeris".into(),
+                title: "Verify real-time solar/planetary sky shader telemetry".into(),
+                reward_cyan: 250,
+                campus_id: "kuroshio-fortress".into(),
+                assignee: Some("triton".into()),
+                status: "Active".into(),
+            },
+            GuildBounty {
+                id: "bounty_siren_failover".into(),
+                title: "Sustained 24/7 Seven Daughters radio handover drill".into(),
+                reward_cyan: 180,
+                campus_id: "screen-pi-studio".into(),
+                assignee: Some("sebastian".into()),
+                status: "Active".into(),
+            },
+            GuildBounty {
+                id: "bounty_sbir_evidence".into(),
+                title: "Package NIST SP 800-171 CMMC L2 airgap evidence bundle".into(),
+                reward_cyan: 420,
+                campus_id: "seed-pi-node".into(),
+                assignee: Some("ursula".into()),
+                status: "In Review".into(),
+            },
+        ]
+    }
+
+    fn seed_defaults(&mut self) -> io::Result<()> {
+        // 1. Primary Fortress HQ (ZIP 77034 sector; refined inside owner vault)
+        self.apply(CampusEvent::Upsert {
+            id: "kuroshio-fortress".into(),
+            name: "Kuroshio Fortress • 77034".into(),
+            anchor: Wgs84GeoCoord::new(29.6197, -95.2066, 10.0),
+            disclosure: LocationDisclosurePolicy::Sector,
+        })?;
+        // 2. Seed Pi site (Triton ARM64 consensus hub)
+        self.apply(CampusEvent::Upsert {
+            id: "seed-pi-node".into(),
+            name: "Seed Pi • Triton Abyssal Hub".into(),
+            anchor: Wgs84GeoCoord::new(29.6210, -95.2040, 12.0),
+            disclosure: LocationDisclosurePolicy::Sector,
+        })?;
+        // 3. Screen Pi studio (Sebastian Siren Radio wing)
+        self.apply(CampusEvent::Upsert {
+            id: "screen-pi-studio".into(),
+            name: "Screen Pi • Sebastian Media Wing".into(),
+            anchor: Wgs84GeoCoord::new(29.6185, -95.2080, 11.0),
+            disclosure: LocationDisclosurePolicy::Sector,
+        })?;
+
+        let starter_objects = [
+            ("obj_triton_desk", "command_desk", "Triton War Desk", [0.0, 4.0, 0.0], 180.0),
+            ("obj_revolver_rack", "revolver_rack", "AI Revolver Rack :8084", [-6.0, 2.0, 0.0], 90.0),
+            ("obj_siren_booth", "radio_booth", "Siren Broadcast Booth :8082", [-8.0, -5.0, 0.0], 0.0),
+            ("obj_ursula_forge", "gpu_forge", "Ursula Xeon/Xe Forge", [7.5, 3.0, 0.0], 270.0),
+            ("obj_quorum_table", "quorum_table", "Executive 2-of-3 Table", [0.0, -3.5, 0.0], 0.0),
+            ("obj_break_sofa", "break_sofa", "Lounge & Recovery Pod", [6.0, -7.0, 0.0], 180.0),
+        ];
+        for (id, kind, label, enu, yaw) in starter_objects {
+            self.apply(CampusEvent::PlaceObject {
+                campus: "kuroshio-fortress".into(),
+                object: CampusObject {
+                    id: id.into(),
+                    kind: kind.into(),
+                    label: label.into(),
+                    enu,
+                    yaw_degrees: yaw,
+                },
+            })?;
+        }
+
+        let starter_agents = [
+            (
+                "triton",
+                "Triton",
+                "Chief Strategist & Risk",
+                "War Room",
+                [0.0, 2.2, 0.0],
+                Some("Monitoring OpenRaft quorum & treasury".to_string()),
+                AgentNeeds { energy: 86, focus: 92, social: 74, morale: 88 },
+            ),
+            (
+                "ursula",
+                "Ursula",
+                "COO & Ecosystem Lead",
+                "East Wing",
+                [7.5, 1.2, 0.0],
+                Some("Packaging Fluorescent V2 SDK grant kit".to_string()),
+                AgentNeeds { energy: 80, focus: 88, social: 84, morale: 86 },
+            ),
+            (
+                "sebastian",
+                "Sebastian",
+                "CTO & Edge Sentinel",
+                "West Wing",
+                [-7.8, -3.2, 0.0],
+                Some("Broadcast stream health & Pi telemetry".to_string()),
+                AgentNeeds { energy: 72, focus: 85, social: 78, morale: 81 },
+            ),
+            (
+                "scuttle",
+                "Scuttle",
+                "Head Overseer & Tyler Gate",
+                "Watchtower",
+                [-3.5, -8.0, 0.0],
+                Some("Guarding 33% token reserve & watchdog".to_string()),
+                AgentNeeds { energy: 90, focus: 94, social: 66, morale: 84 },
+            ),
+            (
+                "siren",
+                "Maia (Seven Daughters)",
+                "24/7 Radio Broadcaster",
+                "Siren Stage",
+                [-8.0, -6.4, 0.0],
+                Some("Streaming 432 Hz Dawn Oceanic mix".to_string()),
+                AgentNeeds { energy: 84, focus: 79, social: 95, morale: 92 },
+            ),
+            (
+                "kael",
+                "Kael",
+                "Tactical Pathfinder",
+                "Holodeck Bay",
+                [4.0, -5.5, 0.0],
+                Some("Validating WGS84 ENU terrain colliders".to_string()),
+                AgentNeeds { energy: 68, focus: 76, social: 72, morale: 79 },
+            ),
+        ];
+        for (agent, name, role, room, enu, job, needs) in starter_agents {
+            self.apply(CampusEvent::PlaceAgent {
+                campus: "kuroshio-fortress".into(),
+                placement: AgentPlacement {
+                    agent: agent.into(),
+                    name: name.into(),
+                    role: role.into(),
+                    room: room.into(),
+                    enu,
+                    job,
+                    needs,
+                },
+            })?;
+        }
+
+        // Seed resident agents on secondary campuses too
+        self.apply(CampusEvent::PlaceAgent {
+            campus: "seed-pi-node".into(),
+            placement: AgentPlacement {
+                agent: "triton".into(),
+                name: "Triton (Remote Mirror)".into(),
+                role: "OpenRaft Consensus".into(),
+                room: "Seed Pi Rack".into(),
+                enu: [0.0, 0.0, 0.0],
+                job: Some("Leader election & Coral state log".into()),
+                needs: AgentNeeds { energy: 92, focus: 90, social: 70, morale: 85 },
+            },
+        })?;
+        self.apply(CampusEvent::PlaceAgent {
+            campus: "screen-pi-studio".into(),
+            placement: AgentPlacement {
+                agent: "sebastian".into(),
+                name: "Sebastian (Media Output)".into(),
+                role: "HDMI & Audio Node".into(),
+                room: "Screen Pi Stage".into(),
+                enu: [1.5, -1.0, 0.0],
+                job: Some("Driving venue audio & status display".into()),
+                needs: AgentNeeds { energy: 78, focus: 83, social: 88, morale: 84 },
+            },
+        })?;
+
+        Ok(())
+    }
+
+    fn seed_default_quorum(&mut self) -> io::Result<()> {
+        self.apply(CampusEvent::QuorumVote {
+            proposal_id: "prop_fluorescent_grants".into(),
+            title: Some("Publish Fluorescent V2 Open-Source SDK & Grant Kit".into()),
+            amount_cyan: Some(500),
+            voter: "triton".into(),
+            approve: true,
+        })?;
+        self.apply(CampusEvent::QuorumVote {
+            proposal_id: "prop_revolver_failover".into(),
+            title: Some("Allocate 33% Emergency Reserve for Nightly Audit".into()),
+            amount_cyan: Some(250),
+            voter: "ursula".into(),
+            approve: true,
+        })?;
+        Ok(())
+    }
+
+    /// Validates, applies, and durably appends `event` to the JSONL WAL.
+    pub fn apply(&mut self, event: CampusEvent) -> io::Result<()> {
+        self.apply_event(event.clone())
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+        if let Some(path) = &self.wal {
+            if let Some(dir) = path.parent() {
+                fs::create_dir_all(dir)?;
+            }
+            let mut f = OpenOptions::new().create(true).append(true).open(path)?;
+            writeln!(f, "{}", serde_json::to_string(&event)?)?;
+            f.sync_data()?;
+        }
+        Ok(())
+    }
+
+    fn apply_event(&mut self, event: CampusEvent) -> Result<(), &'static str> {
+        match event {
+            CampusEvent::Upsert {
+                id,
+                name,
+                anchor,
+                disclosure,
+            } => {
+                if !valid_id(&id) || name.trim().is_empty() || name.len() > 120 {
+                    return Err("invalid_campus");
+                }
+                if !anchor.is_valid() {
+                    return Err("invalid_anchor");
+                }
+                let entry = self.campuses.entry(id.clone()).or_insert_with(|| Campus {
+                    id,
+                    name: name.clone(),
+                    anchor,
+                    disclosure,
+                    objects: BTreeMap::new(),
+                    agents: BTreeMap::new(),
+                });
+                entry.name = name;
+                entry.anchor = anchor;
+                entry.disclosure = disclosure;
+            }
+            CampusEvent::PlaceObject { campus, mut object } => {
+                if !valid_id(&object.id)
+                    || !valid_id(&object.kind)
+                    || !valid_enu(&object.enu)
+                    || !object.yaw_degrees.is_finite()
+                {
+                    return Err("invalid_object");
+                }
+                if object.label.trim().is_empty() {
+                    object.label = BuildableKind::from_slug(&object.kind)
+                        .map(|k| k.default_label().to_string())
+                        .unwrap_or_else(|| object.kind.clone());
+                }
+                self.campuses
+                    .get_mut(&campus)
+                    .ok_or("unknown_campus")?
+                    .objects
+                    .insert(object.id.clone(), object);
+            }
+            CampusEvent::RemoveObject { campus, id } => {
+                self.campuses
+                    .get_mut(&campus)
+                    .ok_or("unknown_campus")?
+                    .objects
+                    .remove(&id)
+                    .ok_or("unknown_object")?;
+            }
+            CampusEvent::PlaceAgent {
+                campus,
+                mut placement,
+            } => {
+                if !valid_id(&placement.agent) || !valid_enu(&placement.enu) {
+                    return Err("invalid_agent");
+                }
+                if placement.job.as_ref().is_some_and(|j| j.len() > 200) {
+                    return Err("invalid_job");
+                }
+                if placement.name.trim().is_empty() {
+                    placement.name = placement.agent.clone();
+                }
+                if placement.role.trim().is_empty() {
+                    placement.role = "Campus Operator".into();
+                }
+                if placement.room.trim().is_empty() {
+                    placement.room = "Command Floor".into();
+                }
+                self.campuses
+                    .get_mut(&campus)
+                    .ok_or("unknown_campus")?
+                    .agents
+                    .insert(placement.agent.clone(), placement);
+            }
+            CampusEvent::AgentAction {
+                campus,
+                agent,
+                action,
+                job,
+            } => {
+                if !valid_id(&agent) || !matches!(action.as_str(), "work" | "rest" | "meeting" | "patrol") {
+                    return Err("invalid_agent_action");
+                }
+                if job.as_ref().is_some_and(|j| j.len() > 200) {
+                    return Err("invalid_job");
+                }
+                let entry = self
+                    .campuses
+                    .get_mut(&campus)
+                    .ok_or("unknown_campus")?
+                    .agents
+                    .get_mut(&agent)
+                    .ok_or("unknown_agent")?;
+                entry.needs.apply_action(&action);
+                match action.as_str() {
+                    "rest" => {
+                        entry.enu = [6.0, -6.5, 0.0];
+                        entry.room = "Break Room".into();
+                        if job.is_none() {
+                            entry.job = Some("Recovering in Break Room".into());
+                        }
+                    }
+                    "meeting" => {
+                        entry.enu = [0.0, -3.0, 0.0];
+                        entry.room = "Executive Quorum".into();
+                        if job.is_none() {
+                            entry.job = Some("Boardroom quorum sync".into());
+                        }
+                    }
+                    "patrol" => {
+                        entry.enu = [-2.0, -9.0, 0.0];
+                        entry.room = "Perimeter Sector".into();
+                        if job.is_none() {
+                            entry.job = Some("Patrolling fortress sector".into());
+                        }
+                    }
+                    "work" => {
+                        if let Some(j) = job {
+                            if !j.trim().is_empty() {
+                                entry.job = Some(j);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            CampusEvent::QuorumVote {
+                proposal_id,
+                title,
+                amount_cyan,
+                voter,
+                approve,
+            } => {
+                if !valid_id(&proposal_id) || !matches!(voter.as_str(), "triton" | "ursula" | "sebastian") {
+                    return Err("invalid_quorum_vote");
+                }
+                let prop = self
+                    .quorum_proposals
+                    .entry(proposal_id.clone())
+                    .or_insert_with(|| QuorumProposal {
+                        id: proposal_id,
+                        title: title
+                            .clone()
+                            .filter(|t| !t.trim().is_empty())
+                            .unwrap_or_else(|| "Executive Directive Proposal".into()),
+                        category: "2-of-3 Quorum".into(),
+                        amount_cyan: amount_cyan.unwrap_or(100),
+                        votes: BTreeMap::new(),
+                    });
+                if let Some(t) = title {
+                    if !t.trim().is_empty() && t.len() <= 140 {
+                        prop.title = t;
+                    }
+                }
+                if let Some(amt) = amount_cyan {
+                    prop.amount_cyan = amt;
+                }
+                prop.votes.insert(voter, approve);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn campuses(&self) -> &BTreeMap<String, Campus> {
+        &self.campuses
+    }
+
+    pub fn quorum_proposals(&self) -> &BTreeMap<String, QuorumProposal> {
+        &self.quorum_proposals
+    }
+
+    pub fn bounties(&self) -> &[GuildBounty] {
+        &self.bounties
+    }
+
+    /// Owner view: array of all campuses with full `f64` ECEF origin, Sims needs, and real-time sky ephemeris.
+    pub fn owner_view(&self, unix_secs: u64) -> serde_json::Value {
+        serde_json::Value::Array(
+            self.campuses
+                .values()
+                .map(|c| {
+                    let mut v = serde_json::to_value(c).unwrap_or_default();
+                    v["anchor_ecef"] = serde_json::json!(c.anchor.to_ecef());
+                    v["sky"] = serde_json::json!(CampusSkySnapshot::compute(unix_secs, c.anchor));
+                    v
+                })
+                .collect(),
+        )
+    }
+
+    /// Aggregated Sims agent needs, moods, guild bounties, and 2-of-3 quorum proposals.
+    pub fn needs_and_governance_view(&self, unix_secs: u64) -> serde_json::Value {
+        let mut agent_rows = Vec::new();
+        for c in self.campuses.values() {
+            for a in c.agents.values() {
+                agent_rows.push(serde_json::json!({
+                    "campus_id": c.id,
+                    "campus_name": c.name,
+                    "agent": a.agent,
+                    "name": a.name,
+                    "role": a.role,
+                    "room": a.room,
+                    "enu": a.enu,
+                    "job": a.job,
+                    "needs": a.needs,
+                    "mood": a.needs.mood(),
+                }));
+            }
+        }
+        let quorum: Vec<_> = self
+            .quorum_proposals
+            .values()
+            .map(|p| {
+                serde_json::json!({
+                    "id": p.id,
+                    "title": p.title,
+                    "category": p.category,
+                    "amount_cyan": p.amount_cyan,
+                    "votes": p.votes,
+                    "approvals": p.approvals(),
+                    "rejections": p.rejections(),
+                    "status": p.status(),
+                })
+            })
+            .collect();
+        serde_json::json!({
+            "timestamp": unix_secs,
+            "agents": agent_rows,
+            "bounties": self.bounties,
+            "quorum_proposals": quorum,
+        })
+    }
+
+    /// Public view: strictly filters campus coordinates via `LocationDisclosurePolicy`.
+    pub fn public_view(&self, unix_secs: u64) -> serde_json::Value {
+        serde_json::Value::Array(
+            self.campuses
+                .values()
+                .map(|c| {
+                    let sector_coord = c.disclosure.filter(&c.anchor).map(|[lat, lon]| {
+                        Wgs84GeoCoord::new(lat, lon, 0.0)
+                    });
+                    let sky_summary = sector_coord.map(|sec| {
+                        let s = CampusSkySnapshot::compute(unix_secs, sec);
+                        serde_json::json!({
+                            "lighting": s.lighting_preset.label(),
+                            "solar_altitude_deg": s.sun.altitude_deg,
+                            "lunar_phase": s.lunar_phase_name,
+                            "cloud_wind_speed_mps": s.cloud_wind_speed_mps,
+                        })
+                    });
+                    serde_json::json!({
+                        "id": c.id,
+                        "name": c.name,
+                        "sector": c.disclosure.filter(&c.anchor),
+                        "sector_label": c.disclosure.sector_label(&c.anchor),
+                        "agents": c.agents.len(),
+                        "objects": c.objects.len(),
+                        "sky_summary": sky_summary,
+                    })
+                })
+                .collect(),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp(name: &str) -> PathBuf {
+        let p = std::env::temp_dir().join(format!("fluo-sim-{name}-{}.jsonl", std::process::id()));
+        let _ = fs::remove_file(&p);
+        p
+    }
+
+    #[test]
+    fn seeds_campuses_and_replays_wal() {
+        let path = tmp("replay");
+        {
+            let mut reg = CampusSimRegistry::open(&path).unwrap();
+            assert_eq!(reg.campuses().len(), 3);
+            reg.apply(CampusEvent::PlaceObject {
+                campus: "kuroshio-fortress".into(),
+                object: CampusObject {
+                    id: "desk-test-1".into(),
+                    kind: "command_desk".into(),
+                    label: "Forward Command Desk".into(),
+                    enu: [1.0, 2.0, 0.0],
+                    yaw_degrees: 90.0,
+                },
+            })
+            .unwrap();
+        }
+        let reg = CampusSimRegistry::open(&path).unwrap();
+        assert!(reg.campuses()["kuroshio-fortress"]
+            .objects
+            .contains_key("desk-test-1"));
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn enforces_500m_local_game_field_cap() {
+        let path = tmp("bounds");
+        let mut reg = CampusSimRegistry::open(&path).unwrap();
+        let out_of_bounds = CampusEvent::PlaceObject {
+            campus: "kuroshio-fortress".into(),
+            object: CampusObject {
+                id: "too-far".into(),
+                kind: "watchtower".into(),
+                label: "Too Far".into(),
+                enu: [9999.0, 0.0, 0.0],
+                yaw_degrees: 0.0,
+            },
+        };
+        assert!(reg.apply(out_of_bounds).is_err());
+        assert!(reg
+            .apply(CampusEvent::RemoveObject {
+                campus: "unknown".into(),
+                id: "x".into()
+            })
+            .is_err());
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn public_view_hides_precise_anchor() {
+        let path = tmp("public");
+        let reg = CampusSimRegistry::open(&path).unwrap();
+        let text = reg.public_view(1_764_540_000).to_string();
+        assert!(!text.contains("29.6197"));
+        assert!(!text.contains("anchor"));
+        assert!(text.contains("29.6"));
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn sims_needs_and_two_of_three_quorum_work() {
+        let path = tmp("sims-quorum");
+        let mut reg = CampusSimRegistry::open(&path).unwrap();
+        let before = reg.campuses()["kuroshio-fortress"].agents["triton"]
+            .needs
+            .clone();
+
+        reg.apply(CampusEvent::AgentAction {
+            campus: "kuroshio-fortress".into(),
+            agent: "triton".into(),
+            action: "work".into(),
+            job: Some("Run NIST audit".into()),
+        })
+        .unwrap();
+        let after_work_energy = {
+            let after_work = &reg.campuses()["kuroshio-fortress"].agents["triton"];
+            assert_eq!(after_work.needs.energy, before.energy.saturating_sub(10));
+            assert_eq!(after_work.job.as_deref(), Some("Run NIST audit"));
+            after_work.needs.energy
+        };
+
+        reg.apply(CampusEvent::AgentAction {
+            campus: "kuroshio-fortress".into(),
+            agent: "triton".into(),
+            action: "rest".into(),
+            job: None,
+        })
+        .unwrap();
+        let after_rest = &reg.campuses()["kuroshio-fortress"].agents["triton"];
+        assert!(after_rest.needs.energy > after_work_energy);
+
+        reg.apply(CampusEvent::QuorumVote {
+            proposal_id: "prop_fluorescent_grants".into(),
+            title: None,
+            amount_cyan: None,
+            voter: "ursula".into(),
+            approve: true,
+        })
+        .unwrap();
+        assert_eq!(
+            reg.quorum_proposals()["prop_fluorescent_grants"].status(),
+            "APPROVED (2-of-3 Quorum)"
+        );
+        let _ = fs::remove_file(path);
+    }
+}

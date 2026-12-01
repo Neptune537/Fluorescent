@@ -1,4 +1,0 @@
-rust_root: "fluorite_core"
-rust_input: "crate::api"
-dart_root: "fluorite_editor"
-dart_output: "fluorite_editor/lib/src/rust"
