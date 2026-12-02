@@ -6,6 +6,7 @@ members = [
     "crates/fluorescent-sim",
     "crates/fluorescent-ui",
     "crates/fluorescent-sdk",
+    "crates/fluorescent-office-android",
 ]
 
 [workspace.package]
