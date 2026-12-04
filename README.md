@@ -6,7 +6,9 @@
 
 **Fluorescent V2** (`v0.2.0`) is an open-source, modular **Pure-Rust Spatial Application & Digital Twin SDK** designed for mission-critical edge hardware, mobile web applications (PWA / WebAssembly), Android, and Linux desktops — **with zero JavaScript, zero Python, and zero Flutter/Dart dependencies**.
 
-It powers the **Kuroshio Office Command Center** (`herdr_rust_office`, port `8899`) as a reference mobile-first Start Menu, Tactical WGS84 Globe, Top-Down / Isometric Campus Builder, Real-Time Astronomical Sky Simulator, and Sims-Style Agent Orchestrator.
+It powers the **Kuroshio Office Command Center** (`carousel_rust_office` in `Kuroshio Gyre`, port `8899`; `herdr_rust_office` is the older alias) as a reference mobile-first Start Menu, Tactical WGS84 Globe, Top-Down / Isometric Campus Builder, Real-Time Astronomical Sky Simulator, and Sims-Style Agent Orchestrator.
+
+> Fluorescent is a live SDK, not the game. The current game is `/home/zero/projects/reincarnated-in-a-different-world`; the engine is `/home/zero/projects/kuroshio-sdk`.
 
 ---
 

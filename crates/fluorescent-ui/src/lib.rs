@@ -1122,7 +1122,8 @@ mod tests {
         let reg = CampusSimRegistry::open(&path).unwrap();
         let html = render_command_center_html(&reg, 1_764_540_000, &ViewParams::default());
         assert!(html.contains("FLUORESCENT V2 COMMAND CENTER"));
-        assert!(html.contains("Kuroshio Fortress"));
+        assert!(html.contains("Kuroshio"));
+        assert!(html.contains("37rogue"));
         assert!(!html.contains("<script"));
         assert!(!html.contains("onclick="));
         let _ = std::fs::remove_file(path);

@@ -349,6 +349,32 @@ impl CampusSimRegistry {
     }
 
     fn ensure_levi_main_agent(&mut self) -> io::Result<()> {
+        for (campus_id, legacy_names, canonical_name) in [
+            (
+                "kuroshio-fortress",
+                ["Kuroshio Fortress • 77034", "Kuroshio Fortress"],
+                "Kuroshio",
+            ),
+            (
+                "olympus-sky-castle",
+                ["Olympus Sky Castle • Main Campus", "Olympus Sky Castle"],
+                "37rogue",
+            ),
+        ] {
+            let rename_target = self.campuses.get(campus_id).and_then(|c| {
+                legacy_names
+                    .contains(&c.name.as_str())
+                    .then_some((c.anchor, c.disclosure))
+            });
+            if let Some((anchor, disclosure)) = rename_target {
+                self.apply(CampusEvent::Upsert {
+                    id: campus_id.into(),
+                    name: canonical_name.into(),
+                    anchor,
+                    disclosure,
+                })?;
+            }
+        }
         for (campus_id, room, enu) in [
             (
                 "kuroshio-fortress",
@@ -435,14 +461,14 @@ impl CampusSimRegistry {
         // 1. Kuroshio Fortress HQ (ZIP 77034 sector; refined inside owner vault)
         self.apply(CampusEvent::Upsert {
             id: "kuroshio-fortress".into(),
-            name: "Kuroshio Fortress • 77034".into(),
+            name: "Kuroshio".into(),
             anchor: Wgs84GeoCoord::new(29.6197, -95.2066, 10.0),
             disclosure: LocationDisclosurePolicy::Sector,
         })?;
-        // 2. Olympus Sky Castle Main Campus (Downtown Houston apex)
+        // 2. 37rogue Main Campus (Downtown Houston apex)
         self.apply(CampusEvent::Upsert {
             id: "olympus-sky-castle".into(),
-            name: "Olympus Sky Castle • Main Campus".into(),
+            name: "37rogue".into(),
             anchor: Wgs84GeoCoord::new(29.7604, -95.3698, 1200.0),
             disclosure: LocationDisclosurePolicy::Sector,
         })?;
@@ -575,7 +601,7 @@ impl CampusSimRegistry {
                 "Main Agent • Sovereign Lead Orchestrator",
                 "Olympus Bridge",
                 [0.0, 4.2, 0.0],
-                Some("Coordinating Fortress 77034 & Olympus Sky Castle Main Campus".to_string()),
+                Some("Coordinating Kuroshio (77034) & 37rogue Main Campus".to_string()),
                 AgentNeeds { energy: 96, focus: 98, social: 90, morale: 96 },
             ),
             (
@@ -584,7 +610,7 @@ impl CampusSimRegistry {
                 "Olympus Root Overseer & Tyler Gate",
                 "Sky Castle Throne",
                 [0.0, 3.0, 0.0],
-                Some("Orchestrating Olympus Sky Castle & Fortress link".to_string()),
+                Some("Orchestrating 37rogue & Kuroshio link".to_string()),
                 AgentNeeds { energy: 92, focus: 95, social: 72, morale: 89 },
             ),
             (
