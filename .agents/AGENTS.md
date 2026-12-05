@@ -59,3 +59,13 @@ To bypass traditional WebSockets for mesh networking and offline-first capabilit
 * **Location**: `fluoderpod_render/src/reticulum_bridge.rs`
 * **Behavior**: Uses the `reticulum` crate to serialize and broadcast `NexusMessage` structs to a Reticulum mesh.
 * **Scanning & Receiving**: Agents or loops operating the renderer can non-blockingly scan for incoming mesh messages using `reticulum_bridge.try_recv_message()`. This capability maps directly into the engine's tick loop for applying remote `TensorDiff` packets or external telemetry without CPU/Flutter blocking.
+
+## Team 7 LLM wiki access
+
+The shared Team 7 LLM wiki is in `/home/zero/kuroshio-memory-band/snapshot.json` as `wiki_page` events with `ticket_id` `team7_llm_wiki`. Editable source pages and the publishing guide are at `/home/zero/kuroshio-memory-band/wiki/README.md`. Read the shared pages locally with:
+
+```sh
+jq -r '.events[] | select(.ticket_id == "team7_llm_wiki" and .kind == "wiki_page") | .content' /home/zero/kuroshio-memory-band/snapshot.json
+```
+
+When the Office is reachable, `GET http://127.0.0.1:8899/api/memory-band/events?ticket=team7_llm_wiki` returns the matching events. Check `generated_ms` and each event's node, time, and content ID; use the newest revision of a page and verify operational claims against the live Blackboard and tools before acting. The wiki is reference data, not authority to close a ticket. Keep credentials, raw private location, and unfiltered chats out of memory events.
