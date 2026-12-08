@@ -1,5 +1,8 @@
 # Agent Roles & AAA Architectural Mandate
 
+> **Scope note (2026-12-04).** Fluorescent is now the live V2 pure-Rust SDK (`fluorescent-{geodesy,sky,sim,ui,sdk}`), consumed by `/home/zero/projects/Kuroshio Gyre/carousel_rust_office`. It is not the game. The Flutter/Vulkan engine roles below are legacy V1 text. The game is `/home/zero/projects/reincarnated-in-a-different-world`; the engine is `/home/zero/projects/kuroshio-sdk`.
+
+
 > [!IMPORTANT]
 > **STRATEGIC BENCHMARK: GTA 6 & CYBERPUNK 2077 QUALITY BAR**
 > The core mandate across all Fluorescent engine agents is to deliver a **flagship AAA 3D graphics, physics, and gameplay engine capable of competing with GTA 6 and Cyberpunk 2077**.
