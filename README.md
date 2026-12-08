@@ -1,6 +1,7 @@
 <p align="center">
 
 > **Scope note (OFF-35 / 2026-12-04).** Fluorescent is the live V2 pure-Rust SDK (`fluorescent-{geodesy,sky,sim,ui,sdk}`), consumed by `Kuroshio Gyre/carousel_rust_office` (`herdr_rust_office` is the older alias). It is **not** the game. The current game is `/home/zero/projects/reincarnated-in-a-different-world`; the engine is `/home/zero/projects/kuroshio-sdk`. Text below that still describes Flutter/Vulkan engine roles is legacy V1.
+
   <h1 align="center">🔬 Fluorescent Engine</h1>
   <p align="center">
     <strong>AAA • Open Source • Cross-Platform</strong>
